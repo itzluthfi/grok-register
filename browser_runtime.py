@@ -132,13 +132,17 @@ def page_has_proxy_error(page_obj):
         return False
     text = "%s\n%s\n%s" % (url, title, body)
     text = text.lower()
-    failed = any(marker in text for marker in (
+    html_raw = str(getattr(page_obj, "html", "") or "")[:1500].lower()
+    failed = any(marker in text or marker in html_raw for marker in (
         "err_proxy", "proxy connection failed", "proxy server",
         "proxy authentication", "tunnel connection failed",
         "无法连接到代理服务器", "代理服务器",
+        "err_tunnel_connection_failed", "err_empty_response",
+        "this site can’t be reached", "this site can't be reached",
+        "copyright 2017 the chromium authors", "dns_probe_finished",
     ))
     if failed and managed_proxy_active():
-        raise ProxyTransportError("Chromium 检测到代理连接错误页面")
+        raise ProxyTransportError("Chromium 检测到代理连接错误页面 (Tunnel/Empty Response)")
     return failed
 
 

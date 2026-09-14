@@ -231,10 +231,10 @@ def inject_cookies(page: Any, cookies: Any, log: Optional[LogFn] = None) -> int:
     items = normalize_cookies(cookies)
     if not items or page is None:
         return 0
-    for url in ("https://accounts.x.ai/", "https://auth.x.ai/", "https://grok.com/"):
+    for url in ("https://accounts.x.ai/", "https://auth.x.ai/"):
         try:
             page.get(url)
-            _sleep(0.4)
+            _sleep(0.3)
         except Exception:
             continue
     count = 0

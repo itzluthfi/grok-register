@@ -948,16 +948,21 @@ def get_yyds_jwt():
     return config.get("yyds_jwt", "")
 
 def pick_domain(api_key=None):
+    import random
     domains = get_domains(api_key=api_key)
     if not domains:
         raise Exception("DuckMail 没有返回任何可用域名")
     private = [d for d in domains if d.get("ownerId")]
     verified_private = [d for d in private if d.get("isVerified")]
     if verified_private:
-        return verified_private[0]["domain"]
+        return random.choice(verified_private)["domain"]
     public = [d for d in domains if d.get("isVerified")]
     if public:
-        return public[0]["domain"]
+        # Filter out exhausted / blacklisted domains like niceground.shop if other domains are available
+        fresh_domains = [d for d in public if d.get("domain") != "niceground.shop"]
+        target_list = fresh_domains if fresh_domains else public
+        chosen = random.choice(target_list)["domain"]
+        return chosen
     raise Exception("DuckMail 无已验证域名可用")
 
 def yyds_create_account(address=None, domain=None, api_key=None, jwt=None):

@@ -25,13 +25,40 @@ import requests
 import speech_recognition as sr
 from pydub import AudioSegment
 from DrissionPage import Chromium, ChromiumOptions
+from colorama import Fore, Style
 
-ROUTER_DB = r'd:\FREELANCE\9router-mibp-version\data\db\data.sqlite'
-PROXIES_TXT = r'd:\FREELANCE\grok-register\proxies.txt'
+def find_default_db():
+    current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates = [
+        os.path.join(os.path.dirname(current_dir), "9router-mibp-version", "data", "db", "data.sqlite"),
+        os.path.join(current_dir, "..", "9router-mibp-version", "data", "db", "data.sqlite"),
+        r"d:\FREELANCE\9router-mibp-version\data\db\data.sqlite"
+    ]
+    for c in candidates:
+        norm = os.path.abspath(c)
+        if os.path.exists(norm):
+            return norm
+    return None
 
-def sync_to_9router(proxy_list):
+def find_grok_proxies_txt():
+    current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates = [
+        os.path.join(os.path.dirname(current_dir), "grok-register", "proxies.txt"),
+        os.path.join(current_dir, "..", "grok-register", "proxies.txt"),
+        r"d:\FREELANCE\grok-register\proxies.txt"
+    ]
+    for c in candidates:
+        norm = os.path.abspath(c)
+        if os.path.exists(norm):
+            return norm
+    return None
+
+def sync_to_9router(proxy_list, db_path=None):
+    target_db = db_path or find_default_db()
+    if not target_db or not os.path.exists(target_db):
+        return 0
     try:
-        conn = sqlite3.connect(ROUTER_DB)
+        conn = sqlite3.connect(target_db)
         cur = conn.cursor()
         now = datetime.datetime.now(datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
         cur.execute('SELECT data FROM proxyPools')
@@ -52,7 +79,7 @@ def sync_to_9router(proxy_list):
                 u, pw, host, port = m.groups()
                 p_id = str(uuid.uuid4())
                 data_json = json.dumps({
-                    'name': f'Webshare ({host}:{port})',
+                    'name': f'Webshare Resi ({host}:{port})',
                     'proxyUrl': p,
                     'noProxy': '',
                     'type': 'http',
@@ -66,14 +93,19 @@ def sync_to_9router(proxy_list):
                 added += 1
         conn.commit()
         conn.close()
-        print(f'[+] {added} Proxy baru berhasil disinkronkan ke 9Router!')
+        print(f'{Fore.GREEN}[+] {added} Residential Proxy berhasil disinkronkan ke BansosRouter ({target_db})!{Style.RESET_ALL}')
+        return added
     except Exception as e:
-        print(f'[!] Gagal sinkron ke 9Router: {e}')
+        print(f'{Fore.RED}[!] Gagal sinkron ke BansosRouter: {e}{Style.RESET_ALL}')
+        return 0
 
-def append_to_proxies_txt(new_proxies):
+def append_to_proxies_txt(new_proxies, filepath=None):
+    target_file = filepath or find_grok_proxies_txt()
+    if not target_file:
+        return 0
     existing = set()
     try:
-        with open(PROXIES_TXT, 'r', encoding='utf-8') as f:
+        with open(target_file, 'r', encoding='utf-8') as f:
             for line in f:
                 if line.strip():
                     existing.add(line.strip())
@@ -81,13 +113,15 @@ def append_to_proxies_txt(new_proxies):
         pass
     
     added = 0
-    with open(PROXIES_TXT, 'a', encoding='utf-8') as f:
+    os.makedirs(os.path.dirname(os.path.abspath(target_file)), exist_ok=True)
+    with open(target_file, 'a', encoding='utf-8') as f:
         for p in new_proxies:
             if p not in existing:
                 f.write(p + '\n')
                 existing.add(p)
                 added += 1
-    print(f'[+] {added} Proxy baru berhasil ditambahkan ke proxies.txt (Total aktif: {len(existing)})')
+    print(f'{Fore.GREEN}[+] {added} Proxy baru ditambahkan ke {target_file} (Total: {len(existing) + added}){Style.RESET_ALL}')
+    return added
 
 def simulate_human_mouse(page, target_x, target_y, steps=25):
     try:
@@ -131,127 +165,120 @@ def try_solve_audio(page):
 
     try:
         frames = page.get_frames()
-        if not frames:
-            return False
         for f in frames:
-            try:
-                # 1. Cek apakah ada input response audio di frame ini
-                has_input = f.run_js('return !!document.getElementById("audio-response");')
-            except Exception:
-                continue  # Frame tidak valid / sudah mati, skip
+            # 1. Cek apakah ada input response audio di frame ini
+            has_input = f.run_js('return !!document.getElementById("audio-response");')
 
-            try:
-                # 2. Jika input belum ada, cek dan klik tombol headphone
-                if not has_input:
-                    clicked_audio = f.run_js('''
-                        const btn = document.getElementById('recaptcha-audio-button') || 
-                                    document.querySelector('.rc-button-audio');
-                        if (btn && btn.offsetParent !== null) {
-                            btn.click();
+            # 2. Jika input belum ada, cek dan klik tombol headphone
+            if not has_input:
+                clicked_audio = f.run_js('''
+                    const btn = document.getElementById('recaptcha-audio-button') || 
+                                document.querySelector('.rc-button-audio');
+                    if (btn && btn.offsetParent !== null) {
+                        btn.click();
+                        return true;
+                    }
+                    return false;
+                ''')
+                if clicked_audio:
+                    print('[*] Tombol Headphone reCAPTCHA diklik, menunggu audio siap...')
+                    time.sleep(4)
+                    f.run_js('''
+                        const playBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('PLAY'));
+                        if (playBtn) playBtn.click();
+                    ''')
+                    time.sleep(2)
+                    has_input = f.run_js('return !!document.getElementById("audio-response");')
+
+            if not has_input:
+                continue
+
+            # Cek jika ada batas automated queries
+            is_limited = f.run_js('''
+                const el = document.querySelector('.rc-doscaptcha-header-text') || 
+                           Array.from(document.querySelectorAll('div, p')).find(e => e.innerText && e.innerText.includes('automated queries'));
+                return el ? el.innerText : '';
+            ''')
+            if is_limited and 'automated queries' in is_limited:
+                print(f'[!] Google mendeteksi limit audio: "{is_limited.strip()}".')
+                return False
+
+            # Ambil link audio
+            mp3_url = f.run_js('''
+                const src = document.getElementById('audio-source');
+                if (src && src.src) return src.src;
+                const a = document.querySelector('a.rc-audiochallenge-tdownload-link') || 
+                          document.querySelector('a[href*=".mp3"]');
+                return a ? a.href : '';
+            ''')
+
+            if not mp3_url:
+                # Cek teks tantangan apa yang muncul di frame
+                frame_text = f.run_js('return document.body ? document.body.innerText.replace(/\\n+/g, " ") : "";')
+                print(f'[*] Status kotak audio: {frame_text[:100]}...')
+                time.sleep(2)
+                continue
+
+            if mp3_url:
+                print('[*] Mengunduh rekaman audio captcha...')
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    mp3_path = os.path.join(tmpdir, 'audio.mp3')
+                    wav_path = os.path.join(tmpdir, 'audio.wav')
+                    urllib.request.urlretrieve(mp3_url, mp3_path)
+                    
+                    sound = AudioSegment.from_file(mp3_path)
+                    duration_sec = sound.duration_seconds
+                    sound.export(wav_path, format='wav')
+
+                    rec = sr.Recognizer()
+                    with sr.AudioFile(wav_path) as source:
+                        audio = rec.record(source)
+                        text = rec.recognize_google(audio)
+                        print(f'[+] Durasi audio: {duration_sec:.1f} detik. Transkripsi: "{text}"')
+
+                    listen_wait = max(4.0, duration_sec + 1.5)
+                    print(f'[*] Jeda mendengarkan audio ({listen_wait:.1f} detik)...')
+                    time.sleep(listen_wait)
+
+                    f.run_js('''
+                        const inp = document.getElementById('audio-response');
+                        if (inp) { inp.focus(); inp.value = ""; }
+                    ''')
+                    time.sleep(0.5)
+
+                    print('[*] Mengetik teks per karakter perlahan layaknya manusia...')
+                    for char in text:
+                        escaped_char = char.replace('\\', '\\\\').replace('"', '\\"')
+                        f.run_js(f'''
+                            const inp = document.getElementById('audio-response');
+                            if (inp) {{
+                                inp.value += "{escaped_char}";
+                                inp.dispatchEvent(new KeyboardEvent('keydown', {{ key: "{escaped_char}", bubbles: true }}));
+                                inp.dispatchEvent(new KeyboardEvent('keypress', {{ key: "{escaped_char}", bubbles: true }}));
+                                inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                                inp.dispatchEvent(new KeyboardEvent('keyup', {{ key: "{escaped_char}", bubbles: true }}));
+                            }}
+                        ''')
+                        time.sleep(random.uniform(0.12, 0.28))
+
+                    time.sleep(random.uniform(1.5, 2.5))
+
+                    verified = f.run_js('''
+                        const vbtn = document.getElementById('recaptcha-verify-button');
+                        if (vbtn) {
+                            vbtn.click();
                             return true;
                         }
                         return false;
                     ''')
-                    if clicked_audio:
-                        print('[*] Tombol Headphone reCAPTCHA diklik, menunggu audio siap...')
-                        time.sleep(4)
-                        f.run_js('''
-                            const playBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('PLAY'));
-                            if (playBtn) playBtn.click();
-                        ''')
-                        time.sleep(2)
-                        has_input = f.run_js('return !!document.getElementById("audio-response");')
-
-                if not has_input:
-                    continue
-
-                # Cek jika ada batas automated queries
-                is_limited = f.run_js('''
-                    const el = document.querySelector('.rc-doscaptcha-header-text') || 
-                               Array.from(document.querySelectorAll('div, p')).find(e => e.innerText && e.innerText.includes('automated queries'));
-                    return el ? el.innerText : '';
-                ''')
-                if is_limited and 'automated queries' in is_limited:
-                    print(f'[!] Google mendeteksi limit audio: "{is_limited.strip()}".')
-                    return False
-
-                # Ambil link audio
-                mp3_url = f.run_js('''
-                    const src = document.getElementById('audio-source');
-                    if (src && src.src) return src.src;
-                    const a = document.querySelector('a.rc-audiochallenge-tdownload-link') || 
-                              document.querySelector('a[href*=".mp3"]');
-                    return a ? a.href : '';
-                ''')
-
-                if not mp3_url:
-                    # Cek teks tantangan apa yang muncul di frame
-                    frame_text = f.run_js('return document.body ? document.body.innerText.replace(/\\n+/g, " ") : "";')
-                    print(f'[*] Status kotak audio: {frame_text[:100]}...')
-                    time.sleep(2)
-                    continue
-
-                if mp3_url:
-                    print('[*] Mengunduh rekaman audio captcha...')
-                    with tempfile.TemporaryDirectory() as tmpdir:
-                        mp3_path = os.path.join(tmpdir, 'audio.mp3')
-                        wav_path = os.path.join(tmpdir, 'audio.wav')
-                        urllib.request.urlretrieve(mp3_url, mp3_path)
-                        
-                        sound = AudioSegment.from_file(mp3_path)
-                        duration_sec = sound.duration_seconds
-                        sound.export(wav_path, format='wav')
-
-                        rec = sr.Recognizer()
-                        with sr.AudioFile(wav_path) as source:
-                            audio = rec.record(source)
-                            text = rec.recognize_google(audio)
-                            print(f'[+] Durasi audio: {duration_sec:.1f} detik. Transkripsi: "{text}"')
-
-                        listen_wait = max(4.0, duration_sec + 1.5)
-                        print(f'[*] Jeda mendengarkan audio ({listen_wait:.1f} detik)...')
-                        time.sleep(listen_wait)
-
-                        f.run_js('''
-                            const inp = document.getElementById('audio-response');
-                            if (inp) { inp.focus(); inp.value = ""; }
-                        ''')
-                        time.sleep(0.5)
-
-                        print('[*] Mengetik teks per karakter perlahan layaknya manusia...')
-                        for char in text:
-                            escaped_char = char.replace('\\', '\\\\').replace('"', '\\"')
-                            f.run_js(f'''
-                                const inp = document.getElementById('audio-response');
-                                if (inp) {{
-                                    inp.value += "{escaped_char}";
-                                    inp.dispatchEvent(new KeyboardEvent('keydown', {{ key: "{escaped_char}", bubbles: true }}));
-                                    inp.dispatchEvent(new KeyboardEvent('keypress', {{ key: "{escaped_char}", bubbles: true }}));
-                                    inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                                    inp.dispatchEvent(new KeyboardEvent('keyup', {{ key: "{escaped_char}", bubbles: true }}));
-                                }}
-                            ''')
-                            time.sleep(random.uniform(0.12, 0.28))
-
-                        time.sleep(random.uniform(1.5, 2.5))
-
-                        verified = f.run_js('''
-                            const vbtn = document.getElementById('recaptcha-verify-button');
-                            if (vbtn) {
-                                vbtn.click();
-                                return true;
-                            }
-                            return false;
-                        ''')
-                        if verified:
-                            print('[+] Tombol Verify captcha berhasil ditekan!')
-                            time.sleep(6)
-                            return True
-
-            except Exception as frame_err:
-                print(f'[Debug Audio] Frame error (skip): {frame_err}')
-                continue
-
+                    if verified:
+                        print('[+] Tombol Verify captcha berhasil ditekan!')
+                        time.sleep(6)
+                        return True
+            else:
+                # Di mode headless, jika audio-source lambat ter-load, beri jeda
+                time.sleep(2)
+                return False
     except Exception as e:
         print(f'[Debug Audio] {e}')
     return False
@@ -271,8 +298,6 @@ def hunt_single_auto(index, total, headless=False):
 
     co = ChromiumOptions()
     co.auto_port()
-    co.set_load_mode('eager')
-    co.set_timeouts(page_load=8)
     if headless:
         co.headless(True)
         co.set_argument('--window-size=1920,1080')
@@ -288,34 +313,12 @@ def hunt_single_auto(index, total, headless=False):
     try:
         page = browser.latest_tab
         print('[*] Meluncurkan browser Chrome...')
-        print('[*] Menghubungkan ke pendaftaran Webshare (Direct URL)...')
-        try:
-            page.get('https://dashboard.webshare.io/register/', timeout=8)
-        except Exception:
-            pass
-        time.sleep(2)
-
-        # Deteksi jika Webshare mengembalikan halaman error (mis. "Unexpected Error Occurred")
-        # dan coba reload otomatis hingga 3x
-        for retry_i in range(3):
-            try:
-                page_body = page.run_js('return document.body ? document.body.innerText : "";') or ''
-            except Exception:
-                page_body = ''
-            if 'Unexpected Error' in page_body or 'reload the page' in page_body.lower():
-                print(f'[!] Webshare menampilkan halaman error (percobaan {retry_i+1}/3). Reload...')
-                try:
-                    page.refresh()
-                    time.sleep(3)
-                except Exception:
-                    pass
-            else:
-                break  # Halaman normal, lanjut
+        page.get('https://proxy.webshare.io/register')
+        time.sleep(3)
 
         # 1. Isi Form Email & Password & Checkbox ToS
-        print('[*] Menunggu elemen form siap...')
         try:
-            email_box = page.ele('@name=email', timeout=10) or page.ele('@type=email', timeout=5)
+            email_box = page.ele('@name=email') or page.ele('@type=email')
             if email_box:
                 human_click_element(page, email_box)
                 email_box.clear()
@@ -324,7 +327,7 @@ def hunt_single_auto(index, total, headless=False):
                     time.sleep(random.uniform(0.02, 0.07))
                 time.sleep(0.4)
 
-            pass_box = page.ele('@name=password', timeout=5) or page.ele('@type=password', timeout=5)
+            pass_box = page.ele('@name=password') or page.ele('@type=password')
             if pass_box:
                 human_click_element(page, pass_box)
                 pass_box.clear()
@@ -333,7 +336,7 @@ def hunt_single_auto(index, total, headless=False):
                     time.sleep(random.uniform(0.02, 0.07))
                 time.sleep(0.4)
 
-            chk_ele = page.ele('tag:input@type=checkbox', timeout=5) or page.ele('.PrivateSwitchBase-input', timeout=5)
+            chk_ele = page.ele('tag:input@type=checkbox') or page.ele('.PrivateSwitchBase-input')
             if chk_ele:
                 human_click_element(page, chk_ele)
             else:
@@ -489,6 +492,57 @@ def hunt_single_auto(index, total, headless=False):
         except:
             pass
 
+def run_webshare_hunter(total: int = 1, headless: bool = False, sync_9router_db: str = None, output_dir: str = None):
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out_dir = output_dir or os.path.join(base_dir, "output")
+    os.makedirs(out_dir, exist_ok=True)
+
+    db_path = sync_9router_db or find_default_db()
+    grok_txt = find_grok_proxies_txt()
+    output_webshare_txt = os.path.join(out_dir, "webshare_residential.txt")
+    output_elite_txt = os.path.join(out_dir, "live_elite.txt")
+
+    mode_str = f"{Fore.YELLOW}[Mode: Background/Headless]{Style.RESET_ALL}" if headless else f"{Fore.GREEN}[Mode: Jendela Tampak]{Style.RESET_ALL}"
+    print(f"\n{Fore.CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{Style.RESET_ALL}")
+    print(f"{Fore.GREEN}{Style.BRIGHT}🌾 PETANIPROXY x WEBSHARE RESIDENTIAL HUNTER (AUTO-SOLVER){Style.RESET_ALL}")
+    print(f"  • Target Akun       : {Fore.YELLOW}{total}{Style.RESET_ALL} Akun (Potensi {total * 10} Residential IP)")
+    print(f"  • Mode Tampilan     : {mode_str}")
+    print(f"  • BansosRouter SQLite: {Fore.WHITE}{db_path or 'Tidak Terdeteksi (Skip)'}{Style.RESET_ALL}")
+    print(f"  • Grok Farm Proxies : {Fore.WHITE}{grok_txt or 'Tidak Terdeteksi (Skip)'}{Style.RESET_ALL}")
+    print(f"{Fore.CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{Style.RESET_ALL}")
+
+    all_gathered = []
+    for i in range(1, total + 1):
+        proxies = hunt_single_auto(i, total, headless=headless)
+        if proxies:
+            print(f"  {Fore.GREEN}✓ Akun [{i}/{total}] menghasilkan {len(proxies)} residential proxy baru.{Style.RESET_ALL}")
+            # 1. Simpan ke output PetaniProxy
+            append_to_proxies_txt(proxies, output_webshare_txt)
+            append_to_proxies_txt(proxies, output_elite_txt)
+            # 2. Sinkron ke Grok Farm
+            if grok_txt:
+                append_to_proxies_txt(proxies, grok_txt)
+            # 3. Sinkron ke BansosRouter DB
+            if db_path:
+                sync_to_9router(proxies, db_path)
+            all_gathered.extend(proxies)
+        else:
+            print(f"  {Fore.YELLOW}⚠️ Akun [{i}/{total}] belum menghasilkan proxy.{Style.RESET_ALL}")
+
+        if i < total:
+            print(f"  {Fore.LIGHTBLACK_EX}Istirahat 3 detik sebelum akun berikutnya...{Style.RESET_ALL}")
+            time.sleep(3)
+
+    print(f"\n{Fore.CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{Style.RESET_ALL}")
+    print(f"{Fore.GREEN}{Style.BRIGHT}🎉 PANEN RESIDENTIAL SELESAI! Total {len(all_gathered)} proxy baru terkumpul.{Style.RESET_ALL}")
+    print(f"  • File PetaniProxy   : {Fore.WHITE}{output_webshare_txt}{Style.RESET_ALL}")
+    if grok_txt:
+        print(f"  • Feed Grok Farm     : {Fore.WHITE}{grok_txt}{Style.RESET_ALL}")
+    if db_path:
+        print(f"  • DB BansosRouter    : {Fore.WHITE}{db_path}{Style.RESET_ALL}")
+    print(f"{Fore.CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━{Style.RESET_ALL}\n")
+    return all_gathered
+
 def main():
     total = 1
     headless = '--headless' in sys.argv or '-h' in sys.argv or 'headless' in sys.argv
@@ -511,27 +565,8 @@ def main():
             print('\n[!] Dibatalkan.')
             return
 
-    mode_str = ' (Mode: Background/Headless)' if headless else ' (Mode: Jendela Tampak)'
-    print(f'\n[*] Target Pembuatan: {total} Akun Webshare (Potensi {total * 10} Proxy){mode_str}')
-
-    all_gathered = []
-    for i in range(1, total + 1):
-        proxies = hunt_single_auto(i, total, headless=headless)
-        if proxies:
-            print(f'[+] Akun {i}/{total} menghasilkan {len(proxies)} proxy baru.')
-            append_to_proxies_txt(proxies)
-            sync_to_9router(proxies)
-            all_gathered.extend(proxies)
-        else:
-            print(f'[-] Akun {i}/{total} belum menghasilkan proxy.')
-
-        if i < total:
-            print('[*] Istirahat 3 detik sebelum akun berikutnya...')
-            time.sleep(3)
-
-    print('\n' + '='*60)
-    print(f'[*] SELESAI! Total {len(all_gathered)} proxy baru terkumpul.')
-    print('='*60)
+    run_webshare_hunter(total=total, headless=headless)
 
 if __name__ == '__main__':
     main()
+

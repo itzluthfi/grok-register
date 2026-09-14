@@ -39,6 +39,7 @@ Grok Register 是一个面向自动化流程研究、测试环境验证和个人
 - [运行方式](#运行方式)
 - [配置说明](#配置说明)
 - [代理与代理池](#代理与代理池)
+- [Webshare Proxy Hunter (自动化免费代理采集)](#webshare-proxy-hunter-自动化免费代理采集)
 - [可选多线程注册](#可选多线程注册)
 - [grok2api token 入池](#grok2api-token-入池)
 - [CPA / xAI OIDC 导出](#cpa--xai-oidc-导出)
@@ -410,6 +411,38 @@ ss://...
 同一个账号 attempt 内，浏览器、邮箱、NSFW 和默认 CPA 保持同一个 Lease。等待验证码期间若确认尚未取得可用验证码，会在同一个 Lease 内更换邮箱重试；一旦进入验证码填写/提交阶段，后续异常不会再通过换邮箱或换代理重放注册，而会按“结果不确定”处理。
 
 完整参数、协议映射、运行时和健康度规则见 [`docs/proxy-pool.md`](docs/proxy-pool.md)。
+
+## Webshare Proxy Hunter (自动化免费代理采集)
+
+项目内置了独立的 Webshare 代理采集工具，可在几秒钟内自动批量注册 Webshare 免费账号，提取 10 个免费 HTTP 代理，并自动持久化写入 `proxies.txt` 以及直连同步至 9Router SQLite 数据库。
+
+### 1. 全自动版 (Auto-Captcha Solver) — `webshare_hunter_auto.py`
+集成了 **Bézier Curve 人类鼠标移动模拟**、**真实键盘事件打字模拟** 和 **SpeechRecognition 免费语音验证码破解**，无需人工操作，支持后台静默运行：
+
+```bash
+# 注册 1 个账号（10 个代理，带 Chrome 界面）
+.\venv\Scripts\python.exe webshare_hunter_auto.py 1
+
+# 后台静默运行（Headless 模式，无任何窗口弹出）
+.\venv\Scripts\python.exe webshare_hunter_auto.py 1 --headless
+
+# 批量注册 5 个账号（采集 50 个代理，Headless）
+.\venv\Scripts\python.exe webshare_hunter_auto.py 5 --headless
+```
+
+### 2. 半自动稳定版 — `webshare_hunter.py`
+自动填写随机邮箱/强密码与勾选协议，由用户点击一次注册或完成图形验证码，登录后自动提取代理并同步：
+
+```bash
+# 启动半自动模式（支持交互式输入数量）
+.\venv\Scripts\python.exe webshare_hunter.py 1
+```
+
+* 采集的代理格式：`http://username:password@host:port`
+* 自动去重写入：`./proxies.txt`
+* 自动同步至：`d:\FREELANCE\9router-mibp-version\data\db\data.sqlite`
+
+---
 
 ## 可选多线程注册
 

@@ -1375,22 +1375,38 @@ def main_cli():
     except ConfigError as exc:
         cli_log(f"[!] {exc}")
         return
+
+    # Check command line args for count override e.g. python grok_register_ttk.py cli 5
     count = int(config.get("register_count", 1) or 1)
+    auto_start = False
+    for arg in sys.argv[1:]:
+        clean = arg.strip().lower()
+        if clean.isdigit() and int(clean) > 0:
+            count = int(clean)
+            auto_start = True
+        elif clean in ("start", "--start", "-y", "--yes", "auto"):
+            auto_start = True
+
     cli_log("[*] CLI 已加载配置")
     cli_log(f"[*] 当前邮箱服务商: {config.get('email_provider', 'duckmail')} | 注册数量: {count}")
     if config.get("multi_thread_enabled") and int(config.get("multi_thread_workers", 4)) > 1 and count > 1:
         cli_log(f"[*] 多线程注册: 开启 | 配置线程 {config.get('multi_thread_workers')} | 实际线程 {min(count, int(config.get('multi_thread_workers', 4)))}")
     else:
         cli_log("[*] 多线程注册: 关闭（串行）")
-    cli_log("[*] 输入 start 后开始；按 Ctrl+C 可强制停止")
-    try:
-        command = input("> ").strip().lower()
-    except KeyboardInterrupt:
-        cli_log("[!] 已取消")
-        return
-    if command != "start":
-        cli_log("[!] 未输入 start，已退出")
-        return
+
+    if not auto_start:
+        cli_log("[*] 输入 start 后开始；按 Ctrl+C 可强制停止")
+        try:
+            command = input("> ").strip().lower()
+        except KeyboardInterrupt:
+            cli_log("[!] 已取消")
+            return
+        if command != "start":
+            cli_log("[!] 未输入 start，已退出")
+            return
+    else:
+        cli_log("[*] 命令行参数指定，自动开始注册...")
+
     run_registration_cli(count)
 
 
@@ -1411,7 +1427,10 @@ def main():
         except Exception as exc:
             log_exception("pending 恢复失败", exc, cli_log)
         return
-    if len(sys.argv) > 1 and sys.argv[1].strip().lower() in ("start", "cli", "--cli"):
+    
+    # Support: python grok_register_ttk.py cli [count] OR python grok_register_ttk.py [count]
+    first_arg = sys.argv[1].strip().lower() if len(sys.argv) > 1 else ""
+    if first_arg in ("start", "cli", "--cli") or first_arg.isdigit():
         main_cli()
         return
     if not TK_AVAILABLE:

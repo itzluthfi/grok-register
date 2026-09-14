@@ -408,6 +408,12 @@ def approve_device_code(
             logger("device done page — waiting for token poll")
             _sleep(1.5)
             continue
+        if "can’t be reached" in text.lower() or "can't be reached" in text.lower() or "tunnel connection failed" in text.lower():
+            logger("cpa browser hit network blip / tunnel drop — reloading verification page in 3s...")
+            _sleep(3.0)
+            page.get(verification_uri_complete)
+            _sleep(2.0)
+            continue
         if "Invalid action" in text:
             page.get(verification_uri_complete)
             _sleep(2.0)

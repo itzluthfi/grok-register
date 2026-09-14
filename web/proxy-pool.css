@@ -1,3 +1,112 @@
-.proxy-status-shell{margin:26px -24px -26px;padding:18px 24px 22px;border-top:1px solid var(--line);background:rgba(3,4,5,.28)}
-.proxy-status-head{display:flex;align-items:center;gap:12px;margin-bottom:10px}.proxy-status-head strong{font-size:13px}.proxy-status-actions{margin-left:auto;display:flex;gap:8px}.proxy-summary{font-size:11px;color:var(--muted);margin-bottom:10px}.proxy-table-wrap{overflow:auto;border:1px solid var(--line2);border-radius:9px;background:#09090a}.proxy-table{width:100%;min-width:760px;border-collapse:collapse;font-size:11px}.proxy-table th,.proxy-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #1c1c20;white-space:nowrap}.proxy-table th{position:sticky;top:0;background:#111114;color:#85858d;font-weight:650}.proxy-table tr:last-child td{border-bottom:0}.proxy-table td:first-child{max-width:210px;overflow:hidden;text-overflow:ellipsis}.proxy-dot{display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:#777}.proxy-dot.good{background:var(--green);box-shadow:0 0 0 3px rgba(0,209,106,.08)}.proxy-dot.bad{background:var(--red);box-shadow:0 0 0 3px rgba(255,69,69,.08)}.proxy-empty{text-align:center!important;color:var(--muted);padding:22px!important}
-@media(max-width:760px){.proxy-status-shell{margin:22px -16px -18px;padding:16px}.proxy-status-head{align-items:flex-start;flex-direction:column}.proxy-status-actions{margin-left:0}}
+/* =========================================================
+   PROXY POOL STYLING - HIGH CONTRAST & CLEAN TABLES
+   ========================================================= */
+.proxy-status-shell {
+  margin: 32px -28px -28px;
+  padding: 24px 28px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-head);
+  border-radius: 0 0 18px 18px;
+}
+.proxy-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.proxy-status-head strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--fg);
+  letter-spacing: -0.01em;
+}
+.proxy-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.proxy-summary {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-secondary);
+  margin-bottom: 14px;
+  line-height: 1.6;
+}
+.proxy-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--terminal-bg);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.25);
+  scrollbar-width: thin;
+}
+.proxy-table {
+  width: 100%;
+  min-width: 820px;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--terminal-line);
+}
+.proxy-table th, .proxy-table td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  white-space: nowrap;
+}
+.proxy-table th {
+  position: sticky;
+  top: 0;
+  background: var(--panel-head);
+  color: var(--fg-secondary);
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border);
+}
+.proxy-table tr:hover td {
+  background: rgba(255, 255, 255, 0.03);
+}
+.proxy-table tr:last-child td {
+  border-bottom: 0;
+}
+.proxy-table td:first-child {
+  max-width: 250px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #818cf8;
+}
+.proxy-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: #64748b;
+}
+.proxy-dot.good {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.5);
+}
+.proxy-dot.bad {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.5);
+}
+.proxy-empty {
+  text-align: center !important;
+  color: var(--fg-dim);
+  padding: 32px !important;
+  font-style: italic;
+}
+@media(max-width: 760px) {
+  .proxy-status-shell {
+    margin: 24px -18px -18px;
+    padding: 18px;
+  }
+  .proxy-status-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

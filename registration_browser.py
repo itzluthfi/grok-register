@@ -385,6 +385,9 @@ return candidates[0].text || true;
 
         sleep_with_cancel(1, cancel_callback)
 
+    if page_has_proxy_error(page):
+        raise ProxyTransportError("Chromium 显示代理连接错误，跳过当前故障节点")
+
     if log_callback:
         page_html = page.html[:500] if page else "no page"
         log_callback(f"[Debug] 页面内容片段: {page_html}")
@@ -994,13 +997,27 @@ try {
     }
   }
 
-  const iframe = document.querySelector('iframe[src*="turnstile"]');
-  const widget = document.querySelector('div.cf-turnstile, [data-sitekey]');
-  const scriptPresent = !!document.querySelector('script[src*="turnstile"]');
-  const widgetPresent = !!input || !!iframe || !!widget;
-  const visible = isVisible(iframe) || isVisible(widget);
+  const iframes = Array.from(document.querySelectorAll('iframe'));
+  const iframe = iframes.find(f => {
+    const s = ((f.src || '') + ' ' + (f.title || '') + ' ' + (f.name || '')).toLowerCase();
+    const rect = f.getBoundingClientRect();
+    return s.includes('cloudflare') || s.includes('turnstile') || s.includes('challenge') || (rect.width > 20 && rect.height > 20);
+  }) || null;
+  const widget = document.querySelector('div.cf-turnstile, [data-sitekey], [class*="turnstile"], [id*="turnstile"]');
+  const iframeVisible = iframe && isVisible(iframe);
+  const widgetVisible = widget && isVisible(widget);
 
-  const nearbyText = [widget, iframe && iframe.parentElement, input && input.parentElement]
+  // --- Detect xAI-specific Turnstile widget (label.pgnB1 in main DOM) ---
+  const xaiCheckbox = document.querySelector('input[aria-label*="Verify you are human"], label.pgnB1 input[type="checkbox"]');
+  const xaiLabel = document.querySelector('label.pgnB1');
+  const xaiWidgetVisible = xaiLabel && isVisible(xaiLabel);
+  // Check if xAI widget is solved (checkbox checked = Cloudflare approved)
+  const xaiSolved = xaiCheckbox && xaiCheckbox.checked;
+
+  const visible = iframeVisible || widgetVisible || xaiWidgetVisible;
+  const widgetPresent = !!iframe || !!widget || !!xaiLabel;
+
+  const nearbyText = [widget, iframe && iframe.parentElement, input && input.parentElement, xaiLabel]
     .filter(Boolean)
     .map((node) => String(node.innerText || node.textContent || node.getAttribute?.('title') || ''))
     .join(' ')
@@ -1015,17 +1032,20 @@ try {
   ].some((marker) => nearbyText.includes(marker));
 
   let state = 'ABSENT';
-  if (token) state = 'SOLVED';
+  if (token || xaiSolved) state = 'SOLVED';
   else if (failed) state = 'FAILED';
-  else if (input || iframe) state = 'WAITING';
-  else if (widget) state = 'LOADING';
+  else if (iframeVisible || xaiWidgetVisible) state = 'WAITING';
+  else if (widget || xaiLabel) state = 'LOADING';
+  else state = 'ABSENT';
 
   return JSON.stringify({
     state,
     token,
     widget_present: widgetPresent,
     iframe_present: !!iframe,
-    script_present: scriptPresent,
+    xai_widget: !!xaiLabel,
+    xai_solved: xaiSolved,
+    script_present: !!document.querySelector('script[src*="turnstile"]'),
     visible,
   });
 } catch (e) {
@@ -1070,7 +1090,147 @@ try {
     }
 
 
-def _wait_for_turnstile(log_callback=None, cancel_callback=None, timeout=60):
+def _dismiss_page_cookie_banner():
+    global page
+    if not page:
+        return
+    try:
+        page.run_js("""
+            const btns = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+            for (const b of btns) {
+                const t = (b.innerText || b.textContent || '').trim().toLowerCase();
+                if (t === 'reject all' || t === 'accept all' || t === 'accept all cookies' || t === '全部拒绝' || t === '全部允许') {
+                    b.click();
+                    break;
+                }
+            }
+        """)
+    except Exception:
+        pass
+
+
+def _try_click_turnstile_widget(log_callback=None):
+    """Attempt human-like click on Cloudflare Turnstile iframe / checkbox."""
+    global page
+    if not page:
+        return False
+    
+    # 1. First ensure no cookie banner is occluding the view
+    _dismiss_page_cookie_banner()
+
+    target_x = None
+    target_y = None
+
+    # Option A0: Check main page DOM first for xAI-style Turnstile (label.pgnB1)
+    try:
+        main_box = (
+            page.ele('css:label.pgnB1', timeout=0.5)
+            or page.ele('css:input[aria-label*="Verify you are human"]', timeout=0.5)
+            or page.ele('css:div.zDYAI4 label', timeout=0.5)
+        )
+        if main_box:
+            try:
+                main_box.click()
+                if log_callback:
+                    log_callback("[Debug] Direct click() pada label.pgnB1 di halaman utama")
+                return True
+            except Exception as e:
+                if log_callback:
+                    log_callback(f"[Debug] Main page click gagal: {e}")
+    except Exception:
+        pass
+
+    # Option A: Check if any frame has the actual checkbox / label element
+
+    try:
+        frames = page.get_frames() or []
+        for f in frames:
+            box = (
+                f.ele('css:input[aria-label*="Verify you are human"]', timeout=0.3)
+                or f.ele('css:label.pgnB1', timeout=0.3)
+                or f.ele('css:span.pUvpD4', timeout=0.3)
+                or f.ele('css:span.ODzOg0', timeout=0.3)
+                or f.ele('css:input[type="checkbox"]', timeout=0.3)
+                or f.ele('css:.ctp-checkbox-label', timeout=0.3)
+                or f.ele('css:#challenge-stage', timeout=0.3)
+                or f.ele('css:span.mark', timeout=0.3)
+            )
+            if box:
+                try:
+                    box.click()
+                    if log_callback:
+                        log_callback("[Debug] Direct box.click() pada elemen Turnstile di dalam frame")
+                except Exception:
+                    pass
+                try:
+                    pt = box.rect.viewport_midpoint
+                    if pt and pt[0] > 0 and pt[1] > 0:
+                        target_x, target_y = pt[0] + random.uniform(-1, 1), pt[1] + random.uniform(-1, 1)
+                        if log_callback:
+                            log_callback(f"[Debug] Turnstile checkbox target: ({int(target_x)}, {int(target_y)})")
+                        break
+                except Exception:
+                    pass
+    except Exception as e:
+        if log_callback:
+            log_callback(f"[Debug] Frame check exception: {e}")
+
+    # Option B: Target the iframe directly using viewport_location
+    if target_x is None:
+        try:
+            cf_iframe = (
+                page.ele('css:iframe[src*="turnstile"]', timeout=0.5)
+                or page.ele('css:iframe[src*="cloudflare"]', timeout=0.5)
+                or page.ele('css:iframe[src*="challenges"]', timeout=0.5)
+                or page.ele('css:div.cf-turnstile iframe', timeout=0.5)
+                or page.ele('css:iframe[title*="Cloudflare"]', timeout=0.5)
+                or page.ele('css:iframe[title*="Widget"]', timeout=0.5)
+                or page.ele('tag:iframe', timeout=0.5)
+            )
+            if cf_iframe:
+                try:
+                    page.run_js("arguments[0].scrollIntoView({behavior: 'instant', block: 'center'});", cf_iframe)
+                    time.sleep(0.15)
+                except Exception:
+                    pass
+                rect = cf_iframe.rect
+                vp_loc = rect.viewport_location
+                sz = rect.size
+                if vp_loc and sz[0] > 0 and sz[1] > 0:
+                    # Cloudflare Turnstile checkbox is ~30px from left border, vertically centered
+                    target_x = vp_loc[0] + min(32, sz[0] / 3) + random.uniform(-2, 2)
+                    target_y = vp_loc[1] + (sz[1] / 2) + random.uniform(-2, 2)
+                    if log_callback:
+                        log_callback(f"[Debug] Turnstile iframe ditemukan di viewport: ({int(target_x)}, {int(target_y)})")
+        except Exception as e:
+            if log_callback:
+                log_callback(f"[Debug] Iframe check exception: {e}")
+
+    if target_x is not None and target_y is not None:
+        try:
+            # Human mouse glide simulation (5-8 steps)
+            start_x = target_x + random.randint(-100, -40)
+            start_y = target_y + random.randint(30, 70)
+            steps = random.randint(5, 8)
+            for s in range(1, steps + 1):
+                cur_x = int(start_x + (target_x - start_x) * (s / steps))
+                cur_y = int(start_y + (target_y - start_y) * (s / steps))
+                page.run_cdp('Input.dispatchMouseEvent', type='mouseMoved', x=cur_x, y=cur_y)
+                time.sleep(random.uniform(0.015, 0.035))
+            
+            time.sleep(random.uniform(0.08, 0.16))
+            page.run_cdp('Input.dispatchMouseEvent', type='mousePressed', x=int(target_x), y=int(target_y), button='left', clickCount=1)
+            time.sleep(random.uniform(0.06, 0.12))
+            page.run_cdp('Input.dispatchMouseEvent', type='mouseReleased', x=int(target_x), y=int(target_y), button='left', clickCount=1)
+            return True
+        except Exception as e:
+            if log_callback:
+                log_callback(f"[Debug] MouseEvent dispatch exception: {e}")
+
+    return False
+
+
+def _wait_for_turnstile(log_callback=None, cancel_callback=None, timeout=120):
     """等待 Turnstile 自动完成或由用户在当前浏览器窗口完成。"""
     global page
     if page is None:
@@ -1081,32 +1241,54 @@ def _wait_for_turnstile(log_callback=None, cancel_callback=None, timeout=60):
     started = time.time()
     last_state = None
     last_log_at = 0.0
+    clicked_once = False
+    last_click_at = 0.0
+    absent_since = None
 
     while time.time() < deadline:
         raise_if_cancelled(cancel_callback)
         state = _read_turnstile_state()
         status = state["state"]
         token = state["token"]
+        xai_solved = state.get("xai_solved", False)
 
-        if status == TURNSTILE_SOLVED and token:
+        # Solved: either we have a real token, or xAI checkbox is checked (no token needed)
+        if status == TURNSTILE_SOLVED or xai_solved:
             if log_callback:
-                log_callback(f"[*] Cloudflare 人机验证已完成，token长度={len(token)}")
-            return token
+                log_callback(f"[*] Cloudflare 人机验证已完成 (xai_solved={xai_solved}, token={len(token)}字符)")
+            return token or "xai-checked"
 
+        # ABSENT: widget might not have loaded yet — wait up to 5s before giving up
         if status == TURNSTILE_ABSENT:
-            return ""
+            if absent_since is None:
+                absent_since = time.time()
+            elif time.time() - absent_since >= 5.0:
+                return ""
+            sleep_with_cancel(0.5, cancel_callback)
+            continue
+        else:
+            absent_since = None
 
         if status == TURNSTILE_FAILED:
             raise Exception("Cloudflare 人机验证失败")
 
         now = time.time()
+        # Click when waiting or loading as soon as the checkbox appears
+        if status in (TURNSTILE_WAITING, TURNSTILE_LOADING) and (not clicked_once or now - last_click_at >= 16.0):
+            clicked = _try_click_turnstile_widget(log_callback=log_callback)
+            if clicked:
+                clicked_once = True
+                last_click_at = now
+                if log_callback:
+                    log_callback("[*] 已自动模拟点击 Cloudflare Turnstile 验证框...")
+
         state_changed = status != last_state
         if log_callback and (state_changed or now - last_log_at >= 5):
             if status == TURNSTILE_LOADING:
                 log_callback("[*] Cloudflare 人机验证组件正在加载...")
             elif status == TURNSTILE_WAITING:
                 if state_changed and state.get("visible"):
-                    log_callback("[*] Cloudflare 人机验证等待完成，请在当前浏览器窗口完成验证")
+                    log_callback("[*] Cloudflare 人机验证等待完成，正在自动尝试点击...")
                 else:
                     log_callback(
                         f"[*] 仍在等待 Cloudflare 人机验证... {int(now - started)}s"
@@ -1227,6 +1409,7 @@ return 'filled-no-submit';
 
             if filled in ("ready-to-submit", "filled-no-submit"):
                 form_filled_once = True
+                sleep_with_cancel(2.0, cancel_callback)
             elif filled == "fill-failed" and log_callback:
                 log_callback("[Debug] 资料输入失败，重试中...")
                 sleep_with_cancel(0.5, cancel_callback)
@@ -1275,6 +1458,24 @@ const submitBtn = buttons.find((node) => {
     const t = buttonText(node).replace(/\s+/g, '').toLowerCase();
     return t.includes('完成注册') || t.includes('创建账户') || t.includes('signup') || t.includes('createaccount');
 });
+// 必须等待 Cloudflare 校验通过后再允许提交
+const cfInput = document.querySelector('input[name="cf-turnstile-response"]');
+// xAI 使用自定义 DOM 结构，而非标准 cf-turnstile
+const xaiCheckbox = document.querySelector('label.pgnB1 input[type="checkbox"], input[aria-label*="Verify you are human"]');
+const xaiLabel = document.querySelector('label.pgnB1');
+const cfPresent = !!cfInput
+  || !!document.querySelector('iframe[src*="turnstile"], div.cf-turnstile, [data-sitekey], script[src*="turnstile"]')
+  || !!xaiLabel;
+if (cfPresent) {
+    let token = String((cfInput && cfInput.value) || '').trim();
+    if (!token && window.turnstile && typeof window.turnstile.getResponse === 'function') {
+        try { token = String(window.turnstile.getResponse() || '').trim(); } catch(e) {}
+    }
+    // xAI-style: solved when checkbox is checked
+    const xaiSolved = xaiCheckbox && xaiCheckbox.checked;
+    if (!token && !xaiSolved) return 'wait-cloudflare:0';
+}
+
 if (!submitBtn) {
     const visibleTexts = buttons.map(buttonText).filter(Boolean).slice(0, 8).join(' | ');
     return 'no-submit-button:' + visibleTexts;
@@ -1282,6 +1483,17 @@ if (!submitBtn) {
 return 'ready-to-submit';
             """
         )
+
+        if isinstance(submit_state, str) and submit_state.startswith("wait-cloudflare"):
+            if log_callback:
+                log_callback("[*] 资料已填写，等待 Cloudflare 人机验证通过后再提交...")
+            remaining = max(deadline - time.time(), 0.0)
+            getTurnstileToken(
+                log_callback=log_callback,
+                cancel_callback=cancel_callback,
+                timeout=remaining,
+            )
+            continue
 
         if submit_state == "ready-to-submit":
             _mark_registration_stage("profile_submit")

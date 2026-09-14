@@ -23,6 +23,24 @@ def append_account_line(path, email, password, sso):
     with FileLock(path + ".lock", timeout=30):
         _append_account_line_unlocked(path, email, password, sso)
 
+    # Auto-sync to harvest-codebuddy akun.txt
+    try:
+        cb_akun_path = r"d:\FREELANCE\harvest-codebuddy\akun.txt"
+        cb_dir = os.path.dirname(cb_akun_path)
+        if os.path.isdir(cb_dir):
+            seen_emails = set()
+            if os.path.isfile(cb_akun_path):
+                with open(cb_akun_path, "r", encoding="utf-8", errors="ignore") as f:
+                    for line in f:
+                        if "|" in line:
+                            seen_emails.add(line.split("|")[0].strip())
+            if email not in seen_emails:
+                with open(cb_akun_path, "a", encoding="utf-8") as f:
+                    f.write(f"{email}|{password}\n")
+    except Exception:
+        pass
+
+
 
 def save_mail_credential(base_dir, email, credential):
     path = os.path.join(base_dir, "mail_credentials.txt")

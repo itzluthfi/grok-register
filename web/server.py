@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 INDEX_HTML = Path(__file__).resolve().parent / "index.html"
 PROXY_POOL_JS = Path(__file__).resolve().parent / "proxy-pool.js"
 PROXY_POOL_CSS = Path(__file__).resolve().parent / "proxy-pool.css"
+LOGO_JPG = Path(__file__).resolve().parent / "logo-lstudio.jpg"
+LOGO_PNG = Path(__file__).resolve().parent / "logo-new-lstudio.png"
 LOG_LIMIT = 2000
 
 app = FastAPI(title="grok-register WebUI", version="1.2")
@@ -149,6 +151,20 @@ def proxy_pool_css():
     return FileResponse(PROXY_POOL_CSS, media_type="text/css", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/logo-lstudio.jpg", include_in_schema=False)
+def logo_lstudio():
+    if LOGO_JPG.is_file():
+        return FileResponse(LOGO_JPG, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    raise HTTPException(status_code=404, detail="Logo not found")
+
+
+@app.get("/logo-new-lstudio.png", include_in_schema=False)
+def logo_new_lstudio():
+    if LOGO_PNG.is_file():
+        return FileResponse(LOGO_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    raise HTTPException(status_code=404, detail="Logo not found")
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
@@ -258,6 +274,106 @@ def proxy_pool_preflight(node_id: str = Query(..., min_length=1)):
     return {"ok": True, "result": result, **manager.snapshot()}
 
 
+@app.post("/api/proxy-pool/clean")
+def proxy_pool_clean():
+    from concurrent.futures import ThreadPoolExecutor
+    from curl_cffi import requests as cffi_requests
+    from proxy_pool import get_manager
+
+    kind = "proxy_clean"
+    _begin_maintenance(kind)
+    try:
+        engine.load_config()
+        cfg = engine.config
+        proxy_file = cfg.get("proxy_pool_file") or "proxies.txt"
+        file_path = ROOT / proxy_file if not Path(proxy_file).is_absolute() else Path(proxy_file)
+
+        if not file_path.exists():
+            raise HTTPException(status_code=404, detail="File proxy pool tidak ditemukan: %s" % file_path)
+
+        lines = [line.strip() for line in file_path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+        if not lines:
+            raise HTTPException(status_code=400, detail="Daftar proxy kosong")
+
+        _append_log("[*] Memulai pembersihan proxy pool (Total: %s node)..." % len(lines))
+
+        def test_one(p: str):
+            host = p.split("@")[1] if "@" in p else p
+            try:
+                # Test target DuckMail API with 5s timeout
+                resp = cffi_requests.get("https://api.duckmail.sbs/domains", proxies={"all": p}, timeout=6)
+                if resp.status_code == 200:
+                    return p, True, "OK"
+                return p, False, "HTTP %s" % resp.status_code
+            except Exception as e:
+                err = str(e)
+                if "402" in err:
+                    return p, False, "402 Kuota Habis"
+                elif "56" in err or "tunnel" in err.lower():
+                    return p, False, "Tunnel Failed"
+                return p, False, "Timeout / Conn Error"
+
+        alive = []
+        dead_count = 0
+        with ThreadPoolExecutor(max_workers=min(12, len(lines))) as executor:
+            for p, is_ok, reason in executor.map(test_one, lines):
+                host = p.split("@")[1] if "@" in p else p
+                if is_ok:
+                    alive.append(p)
+                    _append_log("[+] Proxy Aktif: %s" % host)
+                else:
+                    dead_count += 1
+                    _append_log("[-] Proxy Dibuang: %s (%s)" % (host, reason))
+
+        if alive:
+            file_path.write_text("\n".join(alive) + "\n", encoding="utf-8")
+            _append_log("[✓] Pembersihan selesai: %s aktif dipertahankan, %s dibuang." % (len(alive), dead_count))
+            # Sinkronkan pembersihan ke database 9Router
+            router_db = Path(r"d:\FREELANCE\9router-mibp-version\data\db\data.sqlite")
+            if router_db.exists():
+                try:
+                    import sqlite3, json
+                    conn = sqlite3.connect(router_db)
+                    cur = conn.cursor()
+                    cur.execute("SELECT id, data FROM proxyPools")
+                    deleted_from_router = 0
+                    alive_set = set(alive)
+                    for row_id, raw_data in cur.fetchall():
+                        try:
+                            d = json.loads(raw_data)
+                            p_url = d.get("proxyUrl")
+                            if p_url and p_url not in alive_set:
+                                cur.execute("DELETE FROM proxyPools WHERE id = ?", (row_id,))
+                                deleted_from_router += 1
+                        except Exception:
+                            pass
+                    conn.commit()
+                    conn.close()
+                    if deleted_from_router > 0:
+                        _append_log("[✓] 9Router Database: %s proxy mati otomatis dihapus juga." % deleted_from_router)
+                except Exception as db_err:
+                    _append_log("[!] Gagal menyinkronkan pembersihan ke 9Router: %s" % db_err)
+        else:
+            _append_log("[!] PERINGATAN: Semua proxy gagal! proxies.txt dipertahankan agar tidak kosong.")
+
+        # Reload proxy pool manager
+        try:
+            manager = get_manager(config=cfg, log=_append_log)
+            snapshot = manager.reload_sources(force=True)
+        except Exception:
+            snapshot = {}
+
+        return {
+            "ok": True,
+            "total_checked": len(lines),
+            "alive": len(alive),
+            "removed": dead_count,
+            "snapshot": snapshot
+        }
+    finally:
+        _end_maintenance(kind)
+
+
 @app.get("/api/status")
 def status():
     return {"ok": True, **_state_snapshot()}
@@ -269,6 +385,16 @@ def logs(after: int = Query(default=0, ge=0)):
         entries = [dict(item) for item in _logs if int(item["seq"]) > int(after)]
         latest = int(_log_seq)
     return {"ok": True, "latest": latest, "entries": entries}
+
+
+@app.post("/api/logs/clear")
+def clear_logs():
+    global _log_seq
+    with _log_lock:
+        _logs.clear()
+        _log_seq = 0
+    return {"ok": True, "cleared": True}
+
 
 
 @app.post("/api/start")
@@ -338,6 +464,21 @@ def stop():
     controller.stop()
     _append_log("[!] WebUI 已发送停止请求")
     return {"ok": True, "stopped": True}
+
+
+@app.get("/api/latest-accounts")
+def latest_accounts():
+    accounts_files = sorted(ROOT.glob("accounts_*.txt"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if not accounts_files:
+        raise HTTPException(status_code=404, detail="Belum ada file akun yang dihasilkan")
+    latest = accounts_files[0]
+    return FileResponse(
+        latest,
+        media_type="text/plain; charset=utf-8",
+        filename=latest.name,
+        headers={"Cache-Control": "no-store"}
+    )
+
 
 
 def main() -> None:

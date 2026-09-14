@@ -27,8 +27,17 @@
     ['proxy_pool_preflight_enabled','checkbox'],
   ];
 
+  const id = {
+    tabProxy:'Pool Proxy', proxyReload:'Muat Ulang', proxyTest:'Uji Node', proxyClean:'Bersihkan Proxy Mati', proxyStatus:'Status Node Proxy',
+    proxyEmpty:'Belum ada node proxy', proxyNode:'Node', proxyRunHealth:'Kesehatan Runtime', proxyProbeStatus:'Status Probe',
+    proxyLatency:'Latensi Probe', proxyExitIP:'IP Keluar', proxyInflight:'Digunakan', proxyFailures:'Gagal',
+    proxyCooldown:'Cooldown', proxyType:'Tipe', proxyProtocol:'Protokol', proxyBackend:'Backend',
+    proxySourceSummary:'Analisis Langganan', proxyError:'Error Terakhir', probeHealthy:'Normal', probeUnhealthy:'Bermasalah',
+    probeUnknown:'Belum Diuji', probeUnavailable:'Runtime Tidak Tersedia', noBusinessSamples:'Belum ada sampel data', failedAfter:'lalu gagal',
+    proxyIPv4:'IPv4', proxyIPv6:'IPv6', proxyGatewayRate:'Tingkat Sukses Keluar', proxySamples:'Sampel',
+  };
   const zh = {
-    tabProxy:'代理池', proxyReload:'重新加载', proxyTest:'测试节点', proxyStatus:'代理节点状态',
+    tabProxy:'代理池', proxyReload:'重新加载', proxyTest:'测试节点', proxyClean:'清理失效代理', proxyStatus:'代理节点状态',
     proxyEmpty:'暂无代理节点', proxyNode:'节点', proxyRunHealth:'运行健康', proxyProbeStatus:'探测状态',
     proxyLatency:'探测延迟', proxyExitIP:'出口 IP', proxyInflight:'占用', proxyFailures:'失败',
     proxyCooldown:'冷却', proxyType:'类型', proxyProtocol:'协议', proxyBackend:'后端',
@@ -37,7 +46,7 @@
     proxyIPv4:'IPv4', proxyIPv6:'IPv6', proxyGatewayRate:'出口成功率', proxySamples:'样本',
   };
   const en = {
-    tabProxy:'Proxy pool', proxyReload:'Reload', proxyTest:'Test nodes', proxyStatus:'Proxy node status',
+    tabProxy:'Proxy pool', proxyReload:'Reload', proxyTest:'Test nodes', proxyClean:'Clean Dead Proxies', proxyStatus:'Proxy node status',
     proxyEmpty:'No proxy nodes', proxyNode:'Node', proxyRunHealth:'Runtime health', proxyProbeStatus:'Probe status',
     proxyLatency:'Probe latency', proxyExitIP:'Exit IP', proxyInflight:'Inflight', proxyFailures:'Failures',
     proxyCooldown:'Cooldown', proxyType:'Type', proxyProtocol:'Protocol', proxyBackend:'Backend',
@@ -45,7 +54,33 @@
     probeUnknown:'Not probed', probeUnavailable:'Runtime unavailable', noBusinessSamples:'No business samples', failedAfter:'to failure',
     proxyIPv4:'IPv4', proxyIPv6:'IPv6', proxyGatewayRate:'Exit success', proxySamples:'Samples',
   };
-  Object.assign(i18n.zh, zh); Object.assign(i18n.en, en);
+  if (!i18n.id) i18n.id = { fields: {} };
+  Object.assign(i18n.id, id); Object.assign(i18n.zh, zh); Object.assign(i18n.en, en);
+  Object.assign(i18n.id.fields, {
+    proxy_mode:['Mode Proxy','auto mempertahankan kompatibilitas; single/pool mengaktifkan sewa proxy per akun.'],
+    proxy:['Proxy Tetap / Tunggal','Dipakai oleh mode auto legacy, single mode, atau fallback single.'],
+    proxy_fallback:['Fallback Pool','none / direct / single; diterapkan sebelum lease akun baru dimulai.'],
+    proxy_pool_endpoint_mode:['Tipe Endpoint','auto menganggap URL yang mengandung {account} sebagai gateway rotasi.'],
+    proxy_pool_file:['File Pool Proxy','Mendukung HTTP/HTTPS/SOCKS/VLESS/VMess/Trojan/Hysteria2/TUIC/Shadowsocks & teks langganan Base64.'],
+    proxy_pool_subscription_url:['URL Langganan Proxy','Sumber multi-protokol teks biasa atau Base64; jika gagal refresh tetap memakai node terakhir yang valid.'],
+    proxy_pool_subscription_proxy:['Proxy Penarik Langganan','Khusus untuk mengunduh langganan, hanya menerima HTTP/HTTPS/SOCKS.'],
+    proxy_pool_refresh_interval_sec:['Interval Refresh Langganan (detik)','0 untuk menonaktifkan refresh otomatis.'],
+    proxy_pool_probe_interval_sec:['Interval Probe Kesehatan (detik)','0 untuk menonaktifkan probe berkala.'],
+    proxy_pool_probe_timeout_sec:['Batas Waktu Probe (detik)','Timeout pemeriksaan konektivitas node tunggal.'],
+    proxy_pool_probe_provider:['Layanan Probe','Digunakan untuk memverifikasi konektivitas dan IP keluar.'],
+    proxy_pool_probe_dual_stack:['Probe Dual-Stack','Lakukan probe konektivitas IPv4 dan IPv6 secara terpisah.'],
+    proxy_pool_max_concurrent_per_node:['Maksimal Sesi per Node','Default 1, mencegah satu IP keluar dipakai bersamaan untuk multi-sesi.'],
+    proxy_pool_acquire_timeout_sec:['Batas Waktu Tunggu Sewa (detik)','Waktu tunggu maksimum ketika semua node sedang sibuk atau cooldown.'],
+    proxy_protocol_backend:['Backend Protokol Lanjutan','auto: HTTP/SOCKS native langsung dipakai, protokol modern lewat sing-box; native-only menonaktifkan protokol modern.'],
+    proxy_singbox_path:['Jalur sing-box','Kosongkan untuk mendeteksi dari PATH; dipakai untuk VLESS/VMess/Trojan/Hysteria2/TUIC/Shadowsocks.'],
+    proxy_protocol_start_timeout_sec:['Timeout Start Protokol Lanjutan','Waktu tunggu maksimum endpoint HTTP sing-box lokal siap.'],
+    proxy_runtime_idle_ttl_sec:['TTL Cache Idle Runtime','Pertahankan runtime bridge/sing-box idle agar bisa dipakai ulang; 0 langsung tutup.'],
+    proxy_runtime_cache_max:['Batas Cache Runtime','Bersihkan runtime idle terlama saat melebihi batas.'],
+    proxy_pool_persist_health:['Simpan Status Kesehatan Proxy','Simpan riwayat statistik kesehatan node ke JSON lokal.'],
+    proxy_pool_state_file:['File Status Kesehatan','Hanya dipakai jika persistensi status kesehatan aktif.'],
+    proxy_pool_subscription_public_only:['Langganan Hanya Publik','Tolak URL langganan/redirect yang mengarah ke IP privat atau loopback.'],
+    proxy_pool_preflight_enabled:['Preflight Jalur Pendaftaran','Pemeriksaan awal keterjangkauan accounts.x.ai / grok.com.'],
+  });
   Object.assign(i18n.zh.fields, {
     proxy_mode:['代理模式','auto 保持旧配置兼容；single/pool 启用账号级代理租约。'],
     proxy:['固定代理 / 单代理','auto 兼容旧代理；single 模式或 single fallback 使用。'],
@@ -118,6 +153,7 @@
       <div class="proxy-status-head">
         <strong data-i18n="proxyStatus">${t('proxyStatus')}</strong>
         <div class="proxy-status-actions">
+          <button type="button" id="proxyCleanBtn" class="mini-btn danger" style="border-color: rgba(239, 68, 68, 0.4); color: #ef4444;"><span data-i18n="proxyClean">${t('proxyClean')}</span></button>
           <button type="button" id="proxyReloadBtn" class="mini-btn"><span data-i18n="proxyReload">${t('proxyReload')}</span></button>
           <button type="button" id="proxyTestBtn" class="mini-btn"><span data-i18n="proxyTest">${t('proxyTest')}</span></button>
         </div>
@@ -181,14 +217,44 @@
   async function proxyAction(path) {
     if (dirty.size && !await saveConfig()) return;
     const reload = document.getElementById('proxyReloadBtn'); const test = document.getElementById('proxyTestBtn');
-    if (reload) reload.disabled = true; if (test) test.disabled = true;
-    try { const r = await fetch(path,{method:'POST'}); const d = await r.json(); if (!r.ok) setNotice(d.detail || 'Proxy pool operation failed', true); else { renderProxyStatus(d); setNotice(''); } }
+    const clean = document.getElementById('proxyCleanBtn');
+    if (reload) reload.disabled = true; if (test) test.disabled = true; if (clean) clean.disabled = true;
+    try {
+      const r = await fetch(path,{method:'POST'});
+      const d = await r.json();
+      if (!r.ok) {
+        setNotice(d.detail || 'Proxy pool operation failed', true);
+      } else {
+        if (d.snapshot) renderProxyStatus(d.snapshot);
+        else renderProxyStatus(d);
+        if (path.includes('clean')) {
+          setNotice(`Pembersihan selesai: ${d.alive} aktif dipertahankan, ${d.removed} dibuang.`);
+        } else {
+          setNotice('');
+        }
+      }
+    }
     catch (e) { setNotice(e.message, true); }
-    finally { if (reload) reload.disabled = !!running; if (test) test.disabled = !!running; }
+    finally {
+      if (reload) reload.disabled = !!running;
+      if (test) test.disabled = !!running;
+      if (clean) clean.disabled = !!running;
+    }
   }
   const reloadBtn = document.getElementById('proxyReloadBtn'); const testBtn = document.getElementById('proxyTestBtn');
+  const cleanBtn = document.getElementById('proxyCleanBtn');
   if (reloadBtn) reloadBtn.onclick = () => proxyAction('/api/proxy-pool/reload');
   if (testBtn) testBtn.onclick = () => proxyAction('/api/proxy-pool/test');
+  if (cleanBtn) cleanBtn.onclick = () => {
+    if (confirm('Yakin ingin memindai dan menghapus semua proxy mati/limit dari file pool?')) {
+      proxyAction('/api/proxy-pool/clean');
+    }
+  };
   loadConfig().catch(e => setNotice(e.message,true)); refreshProxyStatus();
-  setInterval(() => { if (reloadBtn) reloadBtn.disabled = !!running; if (testBtn) testBtn.disabled = !!running; refreshProxyStatus(); }, 2000);
+  setInterval(() => {
+    if (reloadBtn) reloadBtn.disabled = !!running;
+    if (testBtn) testBtn.disabled = !!running;
+    if (cleanBtn) cleanBtn.disabled = !!running;
+    refreshProxyStatus();
+  }, 2000);
 })();

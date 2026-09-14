@@ -196,6 +196,13 @@ def export_cpa_xai_for_account(email, password, page=None, cookies=None, sso=Non
             result["warning"] = True
             result["partial"] = True
             log("[cpa] hotload copy failed: %s" % exc)
+
+    if result.get("ok"):
+        try:
+            from sync_grok_to_9router import sync_all
+            sync_all(log=lambda msg: log(msg))
+        except Exception as sync_exc:
+            log("[cpa] 9Router sync warning: %s" % sync_exc)
     if not result.get("ok"):
         fail_path = settings.auth_dir / "cpa_auth_failed.txt"
         try:
