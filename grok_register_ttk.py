@@ -19,6 +19,11 @@ import datetime
 import time
 import os
 import sys
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 import gc
 import queue
 import secrets
@@ -708,7 +713,7 @@ def run_registration_common(count, log_callback, cancel_callback, accounts_outpu
 class GrokRegisterGUI:
     def __init__(self, root):
         self.root = root
-        self.root.title("Grok 注册机")
+        self.root.title("Grok Register - Farm Akun (xAI)")
         self.root.geometry("1120x900")
         self.root.minsize(960, 700)
         self.operation_lock = threading.Lock()
@@ -737,7 +742,7 @@ class GrokRegisterGUI:
 
         config_frame = tk.LabelFrame(
             main_frame,
-            text="配置",
+            text="Pengaturan (Configuration)",
             bg=UI_PANEL_BG,
             fg=UI_FG,
             padx=10,
@@ -768,12 +773,12 @@ class GrokRegisterGUI:
                 pady=3,
             )
 
-        add_label(0, 0, "邮箱服务商:")
+        add_label(0, 0, "Provider Email:")
         self.email_provider_var = tk.StringVar(value=config.get("email_provider", "duckmail"))
         self.email_provider_combo = tk_option_menu(config_frame, self.email_provider_var, ["duckmail", "yyds", "cloudflare", "cloudmail"], width=12)
         add_field(self.email_provider_combo, 0, 1, sticky=tk.W)
 
-        add_label(0, 2, "注册数量:")
+        add_label(0, 2, "Target Jumlah Akun:")
         self.count_var = tk.StringVar(value=str(config.get("register_count", 1)))
         self.count_spinbox = tk.Spinbox(
             config_frame,
@@ -791,12 +796,12 @@ class GrokRegisterGUI:
         )
         add_field(self.count_spinbox, 0, 3, sticky=tk.W)
 
-        add_label(1, 0, "注册选项:")
+        add_label(1, 0, "Opsi Akun:")
         self.nsfw_var = tk.BooleanVar(value=config.get("enable_nsfw", True))
-        self.nsfw_check = tk_checkbutton(config_frame, text="注册后开启 NSFW", variable=self.nsfw_var)
+        self.nsfw_check = tk_checkbutton(config_frame, text="Aktifkan NSFW otomatis setelah daftar", variable=self.nsfw_var)
         add_field(self.nsfw_check, 1, 1, sticky=tk.W)
 
-        add_label(1, 2, "代理（可选）:")
+        add_label(1, 2, "Proxy Tunggal (Opsional):")
         self.proxy_var = tk.StringVar(value=config.get("proxy", ""))
         self.proxy_entry = tk_entry(config_frame, textvariable=self.proxy_var, width=34)
         add_field(self.proxy_entry, 1, 3)
@@ -806,7 +811,7 @@ class GrokRegisterGUI:
         self.api_key_entry = tk_entry(config_frame, textvariable=self.api_key_var, width=34)
         add_field(self.api_key_entry, 2, 1)
 
-        add_label(2, 2, "Cloudflare 鉴权模式:")
+        add_label(2, 2, "Mode Auth Cloudflare:")
         self.cloudflare_auth_mode_var = tk.StringVar(value=config.get("cloudflare_auth_mode", "none"))
         self.cloudflare_auth_mode_combo = tk_option_menu(
             config_frame, self.cloudflare_auth_mode_var, ["query-key", "bearer", "x-api-key", "x-admin-auth", "none"], width=12
@@ -823,7 +828,7 @@ class GrokRegisterGUI:
         self.cloudflare_api_key_entry = tk_entry(config_frame, textvariable=self.cloudflare_api_key_var, width=34)
         add_field(self.cloudflare_api_key_entry, 4, 1)
 
-        add_label(4, 2, "CF 路径:")
+        add_label(4, 2, "CF Path Endpoints:")
         self.cloudflare_paths_var = tk.StringVar(
             value=",".join(
                 [
@@ -842,7 +847,7 @@ class GrokRegisterGUI:
         self.cloudmail_api_base_entry = tk_entry(config_frame, textvariable=self.cloudmail_api_base_var, width=34)
         add_field(self.cloudmail_api_base_entry, 5, 1)
 
-        add_label(5, 2, "Cloud Mail 域名:")
+        add_label(5, 2, "Domain Cloud Mail:")
         self.cloudmail_domains_var = tk.StringVar(value=config.get("cloudmail_domains", ""))
         self.cloudmail_domains_entry = tk_entry(config_frame, textvariable=self.cloudmail_domains_var, width=34)
         add_field(self.cloudmail_domains_entry, 5, 3)
@@ -852,73 +857,73 @@ class GrokRegisterGUI:
         self.cloudmail_public_token_entry = tk_entry(config_frame, textvariable=self.cloudmail_public_token_var, width=72)
         add_field(self.cloudmail_public_token_entry, 6, 1, columnspan=3)
 
-        add_label(7, 0, "grok2api 本地入池:")
+        add_label(7, 0, "grok2api Lokal Auto:")
         self.grok2api_local_auto_var = tk.BooleanVar(value=bool(config.get("grok2api_auto_add_local", True)))
         self.grok2api_local_auto_check = tk_checkbutton(config_frame, variable=self.grok2api_local_auto_var)
         add_field(self.grok2api_local_auto_check, 7, 1, sticky=tk.W)
 
-        add_label(7, 2, "grok2api 池名:")
+        add_label(7, 2, "Nama Pool grok2api:")
         self.grok2api_pool_name_var = tk.StringVar(value=str(config.get("grok2api_pool_name", "ssoBasic")))
         self.grok2api_pool_name_combo = tk_option_menu(
             config_frame, self.grok2api_pool_name_var, ["ssoBasic", "ssoSuper"], width=12
         )
         add_field(self.grok2api_pool_name_combo, 7, 3, sticky=tk.W)
 
-        add_label(8, 0, "本地 token.json:")
+        add_label(8, 0, "File token.json Lokal:")
         self.grok2api_local_file_var = tk.StringVar(value=str(config.get("grok2api_local_token_file", "")))
         self.grok2api_local_file_entry = tk_entry(config_frame, textvariable=self.grok2api_local_file_var, width=72)
         add_field(self.grok2api_local_file_entry, 8, 1, columnspan=3)
 
-        add_label(9, 0, "grok2api 远端入池:")
+        add_label(9, 0, "grok2api Remote Auto:")
         self.grok2api_remote_auto_var = tk.BooleanVar(value=bool(config.get("grok2api_auto_add_remote", False)))
         self.grok2api_remote_auto_check = tk_checkbutton(config_frame, variable=self.grok2api_remote_auto_var)
         add_field(self.grok2api_remote_auto_check, 9, 1, sticky=tk.W)
 
-        add_label(9, 2, "SSO 风控:")
+        add_label(9, 2, "SSO Risk Gate:")
         self.sso_risk_var = tk.BooleanVar(value=bool(config.get("sso_risk_gate_enabled", True)))
-        self.sso_risk_check = tk_checkbutton(config_frame, text="入库前筛查 botFlag/policy", variable=self.sso_risk_var)
+        self.sso_risk_check = tk_checkbutton(config_frame, text="Filter botFlag/policy sebelum simpan", variable=self.sso_risk_var)
         add_field(self.sso_risk_check, 9, 3, sticky=tk.W)
 
-        add_label(10, 0, "grok2api 远端 Base:")
+        add_label(10, 0, "grok2api Remote Base:")
         self.grok2api_remote_base_var = tk.StringVar(value=str(config.get("grok2api_remote_base", "")))
         self.grok2api_remote_base_entry = tk_entry(config_frame, textvariable=self.grok2api_remote_base_var, width=72)
         add_field(self.grok2api_remote_base_entry, 10, 1, columnspan=3)
 
-        add_label(11, 0, "grok2api 远端 app_key:")
+        add_label(11, 0, "grok2api Remote Key:")
         self.grok2api_remote_key_var = tk.StringVar(value=str(config.get("grok2api_remote_app_key", "")))
         self.grok2api_remote_key_entry = tk_entry(config_frame, textvariable=self.grok2api_remote_key_var, width=72)
         add_field(self.grok2api_remote_key_entry, 11, 1, columnspan=3)
 
-        add_label(12, 0, "新版管理员账号:")
+        add_label(12, 0, "Admin Username:")
         self.grok2api_remote_username_var = tk.StringVar(value=str(config.get("grok2api_remote_admin_username", "")))
         self.grok2api_remote_username_entry = tk_entry(config_frame, textvariable=self.grok2api_remote_username_var, width=34)
         add_field(self.grok2api_remote_username_entry, 12, 1)
 
-        add_label(12, 2, "新版管理员密码:")
+        add_label(12, 2, "Admin Password:")
         self.grok2api_remote_password_var = tk.StringVar(value=str(config.get("grok2api_remote_admin_password", "")))
         self.grok2api_remote_password_entry = tk_entry(config_frame, textvariable=self.grok2api_remote_password_var, width=34, show="*")
         add_field(self.grok2api_remote_password_entry, 12, 3)
 
-        add_label(13, 0, "OIDC / CPA:")
+        add_label(13, 0, "Ekspor OIDC / CPA:")
         self.cpa_export_var = tk.BooleanVar(value=bool(config.get("cpa_export_enabled", False)))
-        self.cpa_export_check = tk_checkbutton(config_frame, text="注册成功后导出 CPA xAI OIDC", variable=self.cpa_export_var)
+        self.cpa_export_check = tk_checkbutton(config_frame, text="Ekspor CPA xAI OIDC setelah sukses", variable=self.cpa_export_var)
         add_field(self.cpa_export_check, 13, 1, sticky=tk.W)
 
-        add_label(13, 2, "CPA 输出目录:")
+        add_label(13, 2, "Direktori Output CPA:")
         self.cpa_auth_dir_var = tk.StringVar(value=str(config.get("cpa_auth_dir", "./cpa_auths")))
         self.cpa_auth_dir_entry = tk_entry(config_frame, textvariable=self.cpa_auth_dir_var, width=34)
         add_field(self.cpa_auth_dir_entry, 13, 3)
 
-        add_label(14, 0, "并发注册:")
+        add_label(14, 0, "Multi-Threading:")
         self.multi_thread_var = tk.BooleanVar(value=bool(config.get("multi_thread_enabled", False)))
         self.multi_thread_check = tk_checkbutton(
             config_frame,
-            text="启用多线程",
+            text="Aktifkan Multi-Thread",
             variable=self.multi_thread_var,
             command=self._sync_multithread_controls,
         )
         add_field(self.multi_thread_check, 14, 1, sticky=tk.W)
-        add_label(14, 2, "线程数:")
+        add_label(14, 2, "Jumlah Thread:")
         self.multi_thread_workers_var = tk.StringVar(value=str(config.get("multi_thread_workers", 4)))
         self.multi_thread_workers_spinbox = tk.Spinbox(
             config_frame,
@@ -937,46 +942,46 @@ class GrokRegisterGUI:
         add_field(self.multi_thread_workers_spinbox, 14, 3, sticky=tk.W)
         self._sync_multithread_controls()
 
-        add_label(15, 0, "代理模式:")
+        add_label(15, 0, "Mode Proxy:")
         self.proxy_mode_var = tk.StringVar(value=str(config.get("proxy_mode", "auto")))
         self.proxy_mode_combo = tk_option_menu(config_frame, self.proxy_mode_var, ["auto", "direct", "single", "pool"], width=12)
         add_field(self.proxy_mode_combo, 15, 1, sticky=tk.W)
-        add_label(15, 2, "代理池回退:")
+        add_label(15, 2, "Fallback Proxy:")
         self.proxy_fallback_var = tk.StringVar(value=str(config.get("proxy_fallback", "none")))
         self.proxy_fallback_combo = tk_option_menu(config_frame, self.proxy_fallback_var, ["none", "direct", "single"], width=12)
         add_field(self.proxy_fallback_combo, 15, 3, sticky=tk.W)
 
-        add_label(16, 0, "代理池文件:")
+        add_label(16, 0, "File Proxy Pool:")
         self.proxy_pool_file_var = tk.StringVar(value=str(config.get("proxy_pool_file", "")))
         self.proxy_pool_file_entry = tk_entry(config_frame, textvariable=self.proxy_pool_file_var, width=34)
         add_field(self.proxy_pool_file_entry, 16, 1)
-        add_label(16, 2, "节点类型:")
+        add_label(16, 2, "Tipe Endpoint:")
         self.proxy_endpoint_mode_var = tk.StringVar(value=str(config.get("proxy_pool_endpoint_mode", "auto")))
         self.proxy_endpoint_mode_combo = tk_option_menu(config_frame, self.proxy_endpoint_mode_var, ["auto", "fixed", "rotating"], width=12)
         add_field(self.proxy_endpoint_mode_combo, 16, 3, sticky=tk.W)
 
-        add_label(17, 0, "代理订阅 URL:")
+        add_label(17, 0, "URL Subskripsi Proxy:")
         self.proxy_subscription_var = tk.StringVar(value=str(config.get("proxy_pool_subscription_url", "")))
         self.proxy_subscription_entry = tk_entry(config_frame, textvariable=self.proxy_subscription_var, width=72)
         add_field(self.proxy_subscription_entry, 17, 1, columnspan=3)
 
-        add_label(18, 0, "单节点并发:")
+        add_label(18, 0, "Kapasitas per Node:")
         self.proxy_capacity_var = tk.StringVar(value=str(config.get("proxy_pool_max_concurrent_per_node", 1)))
         self.proxy_capacity_spinbox = tk.Spinbox(config_frame, from_=1, to=64, width=8, textvariable=self.proxy_capacity_var, bg=UI_ENTRY_BG, fg=UI_FG, insertbackground=UI_FG, buttonbackground=UI_BUTTON_BG, relief=tk.SOLID)
         add_field(self.proxy_capacity_spinbox, 18, 1, sticky=tk.W)
-        self.proxy_test_btn = tk_button(config_frame, text="测试代理池", command=self.test_proxy_pool)
+        self.proxy_test_btn = tk_button(config_frame, text="Tes Proxy Pool", command=self.test_proxy_pool)
         add_field(self.proxy_test_btn, 18, 3, sticky=tk.W)
 
-        add_label(19, 0, "高级协议后端:")
+        add_label(19, 0, "Backend Protokol:")
         self.proxy_protocol_backend_var = tk.StringVar(value=str(config.get("proxy_protocol_backend", "auto")))
         self.proxy_protocol_backend_combo = tk_option_menu(config_frame, self.proxy_protocol_backend_var, ["auto", "sing-box", "native-only"], width=12)
         add_field(self.proxy_protocol_backend_combo, 19, 1, sticky=tk.W)
-        add_label(19, 2, "sing-box 路径:")
+        add_label(19, 2, "Path sing-box:")
         self.proxy_singbox_path_var = tk.StringVar(value=str(config.get("proxy_singbox_path", "")))
         self.proxy_singbox_path_entry = tk_entry(config_frame, textvariable=self.proxy_singbox_path_var, width=34)
         add_field(self.proxy_singbox_path_entry, 19, 3)
 
-        add_label(20, 0, "协议启动超时(秒):")
+        add_label(20, 0, "Timeout Protokol (detik):")
         self.proxy_protocol_start_timeout_var = tk.StringVar(value=str(config.get("proxy_protocol_start_timeout_sec", 10)))
         self.proxy_protocol_start_timeout_spinbox = tk.Spinbox(config_frame, from_=3, to=60, width=8, textvariable=self.proxy_protocol_start_timeout_var, bg=UI_ENTRY_BG, fg=UI_FG, insertbackground=UI_FG, buttonbackground=UI_BUTTON_BG, relief=tk.SOLID)
         add_field(self.proxy_protocol_start_timeout_spinbox, 20, 1, sticky=tk.W)
@@ -993,24 +998,25 @@ class GrokRegisterGUI:
 
         btn_frame = tk.Frame(main_frame, bg=UI_BG)
         btn_frame.grid(row=1, column=0, sticky=tk.EW, pady=(0, 6))
-        self.start_btn = tk_button(btn_frame, text="开始注册", command=self.start_registration)
+
+        self.start_btn = tk_button(btn_frame, text="Mulai Panen (Start)", command=self.start_registration)
         self.start_btn.pack(side=tk.LEFT, padx=5)
-        self.stop_btn = tk_button(btn_frame, text="停止", command=self.stop_registration, state=tk.DISABLED)
+        self.stop_btn = tk_button(btn_frame, text="Berhenti (Stop)", command=self.stop_registration, state=tk.DISABLED)
         self.stop_btn.pack(side=tk.LEFT, padx=5)
-        self.clear_btn = tk_button(btn_frame, text="清空日志", command=self.clear_log)
+        self.clear_btn = tk_button(btn_frame, text="Bersihkan Log", command=self.clear_log)
         self.clear_btn.pack(side=tk.LEFT, padx=5)
 
         status_frame = tk.Frame(main_frame, bg=UI_BG)
         status_frame.grid(row=2, column=0, sticky=tk.EW, pady=(0, 6))
-        self.status_var = tk.StringVar(value="就绪")
-        tk_label(status_frame, text="状态: ").pack(side=tk.LEFT)
+        self.status_var = tk.StringVar(value="Siap")
+        tk_label(status_frame, text="Status: ").pack(side=tk.LEFT)
         self.status_label = tk.Label(status_frame, textvariable=self.status_var, bg=UI_BG, fg="green")
         self.status_label.pack(side=tk.LEFT)
-        self.stats_var = tk.StringVar(value="成功: 0 | 失败: 0 | 结果不确定: 0 | 待恢复: 0 | 后处理警告: 0")
+        self.stats_var = tk.StringVar(value="Sukses: 0 | Gagal: 0 | Ragu: 0 | Pending: 0 | Warning: 0")
         tk.Label(status_frame, textvariable=self.stats_var, bg=UI_BG, fg=UI_FG).pack(side=tk.RIGHT)
         log_frame = tk.LabelFrame(
             main_frame,
-            text="日志",
+            text="Log Aktivitas",
             bg=UI_PANEL_BG,
             fg=UI_FG,
             padx=5,
@@ -1036,8 +1042,8 @@ class GrokRegisterGUI:
             highlightbackground="#555555",
         )
         self.log_text.grid(row=0, column=0, sticky=tk.NSEW)
-        self.log("[*] GUI 已就绪，配置已加载")
-        self.log(f"[*] 当前邮箱服务商: {self.email_provider_var.get()} | 注册数量: {self.count_var.get()}")
+        self.log("[*] GUI Siap, konfigurasi berhasil dimuat")
+        self.log(f"[*] Provider Email saat ini: {self.email_provider_var.get()} | Target Akun: {self.count_var.get()}")
 
     def process_ui_queue(self):
         try:
@@ -1052,8 +1058,8 @@ class GrokRegisterGUI:
                     self.log_text.delete(1.0, tk.END)
                 elif kind == "stats":
                     self.stats_var.set(
-                        f"成功: {event[1]} | 失败: {event[2]} | 结果不确定: {event[3]} | "
-                        f"待恢复: {event[4]} | 后处理警告: {event[5]}"
+                        f"Sukses: {event[1]} | Gagal: {event[2]} | Ragu: {event[3]} | "
+                        f"Pending: {event[4]} | Warning: {event[5]}"
                     )
                 elif kind == "running":
                     running = bool(event[1])
@@ -1062,7 +1068,7 @@ class GrokRegisterGUI:
                     self.start_btn.config(state=tk.DISABLED if (running or testing) else tk.NORMAL)
                     self.proxy_test_btn.config(state=tk.DISABLED if (running or testing) else tk.NORMAL)
                     self.stop_btn.config(state=tk.NORMAL if running else tk.DISABLED)
-                    self.status_var.set("运行中..." if running else ("测试代理池..." if testing else "就绪"))
+                    self.status_var.set("Sedang Berjalan..." if running else ("Menguji Proxy Pool..." if testing else "Siap"))
                     self.status_label.config(foreground="blue" if (running or testing) else "green")
                 elif kind == "proxy_test":
                     testing = bool(event[1])
@@ -1071,7 +1077,7 @@ class GrokRegisterGUI:
                     self.start_btn.config(state=tk.DISABLED if (running or testing) else tk.NORMAL)
                     self.proxy_test_btn.config(state=tk.DISABLED if (running or testing) else tk.NORMAL)
                     if not running:
-                        self.status_var.set("测试代理池..." if testing else "就绪")
+                        self.status_var.set("Menguji Proxy Pool..." if testing else "Siap")
                         self.status_label.config(foreground="blue" if testing else "green")
                 elif kind == "error":
                     messagebox.showerror(event[1], event[2])

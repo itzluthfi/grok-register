@@ -1001,7 +1001,7 @@ try {
   const iframe = iframes.find(f => {
     const s = ((f.src || '') + ' ' + (f.title || '') + ' ' + (f.name || '')).toLowerCase();
     const rect = f.getBoundingClientRect();
-    return s.includes('cloudflare') || s.includes('turnstile') || s.includes('challenge') || (rect.width > 20 && rect.height > 20);
+    return s.includes('cloudflare') || s.includes('turnstile') || s.includes('challenge');
   }) || null;
   const widget = document.querySelector('div.cf-turnstile, [data-sitekey], [class*="turnstile"], [id*="turnstile"]');
   const iframeVisible = iframe && isVisible(iframe);
@@ -1451,27 +1451,33 @@ function buttonText(node) {
         node.getAttribute('title'),
     ].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
+const cookieClose = Array.from(document.querySelectorAll('button, a')).find(b => {
+    const txt = (b.innerText || '').trim().toLowerCase();
+    return txt === 'close' || txt === 'accept all cookies' || txt === '全部接受' || txt === '全部允许';
+});
+if (cookieClose) {
+    try { cookieClose.click(); } catch(e) {}
+}
 const buttons = Array.from(document.querySelectorAll('button[type="submit"], button, [role="button"], input[type="submit"]')).filter((node) => {
     return isVisible(node) && !node.disabled && node.getAttribute('aria-disabled') !== 'true';
 });
 const submitBtn = buttons.find((node) => {
     const t = buttonText(node).replace(/\s+/g, '').toLowerCase();
-    return t.includes('完成注册') || t.includes('创建账户') || t.includes('signup') || t.includes('createaccount');
+    return t.includes('完成注册') || t.includes('创建账户') || t.includes('signup') || t.includes('createaccount') || t.includes('completesignup');
 });
 // 必须等待 Cloudflare 校验通过后再允许提交
 const cfInput = document.querySelector('input[name="cf-turnstile-response"]');
 // xAI 使用自定义 DOM 结构，而非标准 cf-turnstile
 const xaiCheckbox = document.querySelector('label.pgnB1 input[type="checkbox"], input[aria-label*="Verify you are human"]');
 const xaiLabel = document.querySelector('label.pgnB1');
-const cfPresent = !!cfInput
-  || !!document.querySelector('iframe[src*="turnstile"], div.cf-turnstile, [data-sitekey], script[src*="turnstile"]')
-  || !!xaiLabel;
+const activeIframe = document.querySelector('iframe[src*="turnstile"], iframe[src*="challenge"], div.cf-turnstile');
+const xaiVisible = xaiLabel && isVisible(xaiLabel);
+const cfPresent = !!activeIframe || !!xaiVisible;
 if (cfPresent) {
     let token = String((cfInput && cfInput.value) || '').trim();
     if (!token && window.turnstile && typeof window.turnstile.getResponse === 'function') {
         try { token = String(window.turnstile.getResponse() || '').trim(); } catch(e) {}
     }
-    // xAI-style: solved when checkbox is checked
     const xaiSolved = xaiCheckbox && xaiCheckbox.checked;
     if (!token && !xaiSolved) return 'wait-cloudflare:0';
 }

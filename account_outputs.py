@@ -40,6 +40,16 @@ def append_account_line(path, email, password, sso):
     except Exception:
         pass
 
+    # Auto-sync to petani-proxy output
+    try:
+        pp_dir = r"d:\FREELANCE\petani-proxy\output"
+        pp_txt = os.path.join(pp_dir, "grok_accounts.txt")
+        if os.path.isdir(pp_dir):
+            with open(pp_txt, "a", encoding="utf-8") as f:
+                f.write(f"{email}----{password}----{sso}\n")
+    except Exception:
+        pass
+
 
 
 def save_mail_credential(base_dir, email, credential):
